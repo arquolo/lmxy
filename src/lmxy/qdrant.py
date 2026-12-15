@@ -107,6 +107,8 @@ class Qdrant(BaseModel):
     tenant_fields: list[str] = []  # For multitenancy
     datetime_fields: list[str] = []  # For search
 
+    search: qm.SearchParams = qm.SearchParams()
+
     # Sparse search parameters
     sparse_doc_fn: SparseEncode | None = None
     sparse_query_fn: SparseEncode | None = None
@@ -346,6 +348,7 @@ class Qdrant(BaseModel):
         fuse: tuple[int, float, FusionMode] = (1, 0.5, 'hsf'),
         filters: qm.Filter | None = None,
         with_payload: qm.WithPayloadInterface | Sequence[str] = True,
+        params: qm.SearchParams | None = None,
     ) -> list[ScoredRecord]:
         dq = sq = None
         k, alpha, mode = fuse
@@ -358,7 +361,10 @@ class Qdrant(BaseModel):
                 raise ValueError(msg)
             k_max += dk
             dq = self.query1(
-                *dense, filters=filters, with_payload=with_payload
+                *dense,
+                filters=filters,
+                with_payload=with_payload,
+                params=params,
             )
         if sparse and (sk := sparse[1]) and alpha < 1.0:
             if not sparse[0]:
@@ -366,7 +372,10 @@ class Qdrant(BaseModel):
                 raise ValueError(msg)
             k_max += sk
             sq = self.query1(
-                *sparse, filters=filters, with_payload=with_payload
+                *sparse,
+                filters=filters,
+                with_payload=with_payload,
+                params=params,
             )
 
         # With hybrid search we get:
@@ -385,13 +394,17 @@ class Qdrant(BaseModel):
         q: str | Embedding | None = None,
         limit: int = 1,
         threshold: float | None = None,
+        *,
         filters: qm.Filter | None = None,
         with_payload: qm.WithPayloadInterface | Sequence[str] = True,
+        params: qm.SearchParams | None = None,
     ) -> '_Request':
         if isinstance(with_payload, Sequence):
             with_payload = list(with_payload)
         return _Request(
-            lambda: self._make_qd_query(q, limit, threshold, filters=filters),
+            lambda: self._make_qd_query(
+                q, limit, threshold, filters=filters, params=params
+            ),
             self,
             with_payload=with_payload,
         )
@@ -438,13 +451,17 @@ class Qdrant(BaseModel):
         q: str | Embedding | None = None,
         limit: int = 1,
         threshold: float | None = None,
+        *,
         filters: qm.Filter | None = None,
         with_payload: qm.WithPayloadInterface | Sequence[str] = True,
+        params: qm.SearchParams | None = None,
     ) -> list[qm.Record | qm.ScoredPoint]:
         if isinstance(with_payload, Sequence):
             with_payload = list(with_payload)
         ptss = await self._resolve(
-            lambda: self._make_qd_query(q, limit, threshold, filters=filters),
+            lambda: self._make_qd_query(
+                q, limit, threshold, filters=filters, params=params
+            ),
             with_payload=with_payload,
         )
         return list(ptss[0]) if ptss else []
@@ -454,7 +471,9 @@ class Qdrant(BaseModel):
         q: str | Embedding | None = None,
         limit: int = 1,
         threshold: float | None = None,
+        *,
         filters: qm.Filter | None = None,
+        params: qm.SearchParams | None = None,
     ) -> qm.Prefetch | None:
         if not limit:
             return None
@@ -470,6 +489,7 @@ class Qdrant(BaseModel):
                 query=q,
                 using=self.dense_field_name,
                 filter=filters,
+                params=params or self.search,
                 score_threshold=threshold,
                 limit=limit,
             )
@@ -489,6 +509,7 @@ class Qdrant(BaseModel):
             query=qm.SparseVector(indices=ids, values=vals),
             using=self.sparse_field_name,
             filter=filters,
+            params=params or self.search,
             score_threshold=threshold,
             limit=limit,
         )
@@ -578,6 +599,7 @@ class Qdrant(BaseModel):
                 query=p.query,
                 using=p.using,
                 filter=p.filter,
+                params=p.params,
                 score_threshold=p.score_threshold,
                 limit=p.limit,
                 with_payload=with_payload,
