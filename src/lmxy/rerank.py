@@ -149,7 +149,12 @@ class CrossEvaluator(BaseModel):
 
     def _docs_fields(self) -> tuple[str, ...]:
         return (
-            (self.docs_field,) if self.docs_field else ('texts', 'documents')
+            (self.docs_field,)
+            if self.docs_field
+            else (
+                'texts',  # Text Embeddings Inference
+                'documents',  # VLLM
+            )
         )
 
     @contextmanager
@@ -166,10 +171,7 @@ class CrossEvaluator(BaseModel):
             'POST',
             URL(self.base_url).join('/rerank'),
             headers=headers,
-            json=(
-                {'query': query, docs_field: texts, 'top_n': len(texts)}
-                | self.extra_kwargs
-            ),
+            json={'query': query, docs_field: texts} | self.extra_kwargs,
             extensions={'timeout': Timeout(self.timeout).as_dict()},
         )
         f = Future[Response]()
@@ -184,24 +186,31 @@ class CrossEvaluator(BaseModel):
             scores[idx] = score
 
 
-class _RerankResult(BaseModel):
+class _RerankTeiResult(BaseModel):
     index: int
     score: float
 
 
-class _RerankResponse(BaseModel):
-    results: list[_RerankResult]
+class _RerankVllmResult(BaseModel):
+    index: int
+    relevance_score: float
+
+
+class _RerankVllmResponse(BaseModel):
+    results: list[_RerankVllmResult]
 
 
 def _handle_response(data: bytes) -> list[tuple[int, float]]:
     match _parse_scores(data):
-        case _RerankResponse(results=scores):
-            return [(x.index, x.score) for x in scores]
+        # VLLM
+        case _RerankVllmResponse(results=scores):
+            return [(x.index, x.relevance_score) for x in scores]
+        # Text Embeddings Inference
         case list() as obj:
             return [(x.index, x.score) for x in obj]
         case _ as obj:
             return obj
 
 
-type _AnyScores = list[_RerankResult] | _RerankResponse
+type _AnyScores = list[_RerankTeiResult] | _RerankVllmResponse
 _parse_scores = TypeAdapter[_AnyScores](_AnyScores).validate_json

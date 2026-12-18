@@ -7,7 +7,7 @@ only-packages = true
 
 [project]
 name = "lmxy"
-version = "0.8.35"
+version = "0.8.36"
 description = "Language models extensions"
 readme = "README.md"
 requires-python = ">=3.13, <3.15"
