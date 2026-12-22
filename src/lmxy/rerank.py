@@ -72,7 +72,14 @@ class CrossEvaluator(BaseModel):
         default_factory=dict,
         description='Extra options to append to request',
     )
-    batch_size: int = Field(default=32, ge=1)
+    batch_size: int = Field(
+        default=32,
+        ge=0,
+        description=(
+            'Batch size for x-encoders, '
+            'set 0 to disable for list-wise rerankers (like jina-v3.x)'
+        ),
+    )
 
     # Connection
     base_url: str = Field(
@@ -102,7 +109,7 @@ class CrossEvaluator(BaseModel):
     def run(self, query: str, *texts: str) -> list[float]:
         if not texts:
             return []
-        if len(texts) > self.batch_size:
+        if len(texts) > self.batch_size > 0:
             return [
                 x
                 for batch in batched(texts, self.batch_size, strict=False)
@@ -126,7 +133,7 @@ class CrossEvaluator(BaseModel):
     async def arun(self, query: str, *texts: str) -> list[float]:
         if not texts:
             return []
-        if len(texts) > self.batch_size:
+        if len(texts) > self.batch_size > 0:
             return [
                 x
                 for batch in batched(texts, self.batch_size, strict=False)
