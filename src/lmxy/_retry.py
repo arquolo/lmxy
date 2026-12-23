@@ -6,7 +6,7 @@ __all__ = [
 import random
 import sys
 import urllib.error
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from functools import update_wrapper
 from inspect import iscoroutinefunction
@@ -59,6 +59,7 @@ class aretry:  # noqa: N801
         wait_jitter: float | timedelta = 1.0,
         wait_exp_base: float = 2.0,
         override_defaults: bool = False,
+        http_status_codes: Sequence[int] = (),
     ) -> None:
         # Protect to not accidentally call aretry(fn)
         assert all(
@@ -81,7 +82,7 @@ class aretry:  # noqa: N801
                 jitter=wait_jitter,
                 exp_base=wait_exp_base,
             ),
-            retry=_Retry(exc_tps, predicate),
+            retry=_Retry(exc_tps, predicate, http_status_codes),
             before_sleep=warn_immediate_errors,
             reraise=True,
         )
@@ -172,17 +173,36 @@ class _Retry:
         self,
         exc_types: tuple[type[BaseException], ...],
         predicate: Callable[[BaseException], bool] | None,
+        status_codes: Sequence[int] = (),
     ) -> None:
         self.exc_types = exc_types
         self.predicate = predicate
+        self.status_codes = set[int](status_codes)
 
     def __call__(self, rcs: RetryCallState) -> bool:
         assert rcs.outcome is not None
         ex = rcs.outcome.exception()
         return ex is not None and (
-            isinstance(ex, self.exc_types)
+            (isinstance(ex, self.exc_types) and self._status_check(ex))
             or (self.predicate(ex) if self.predicate else False)
         )
+
+    def _status_check(self, ex: BaseException) -> bool:
+        if not self.status_codes:
+            return True
+        match ex:
+            case urllib.error.HTTPError(code=int(code)) as e:
+                return code in self.status_codes
+            case aiohttp.ClientResponseError(status=int(code)) as e:
+                return code in self.status_codes
+            case _ as e:
+                if (
+                    e.__module__ in ('requests', 'httpx')
+                    and (rsp := getattr(e, 'response', None)) is not None
+                    and hasattr(rsp, 'status_code')
+                ):
+                    return rsp.status_code in self.status_codes
+        return True
 
 
 def _to_seconds(x: float | timedelta) -> float:
